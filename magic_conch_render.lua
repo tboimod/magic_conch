@@ -1,4 +1,5 @@
 local MagicConch_Render = {}
+local MagicConch_Hud = include("magic_conch_hud")
 
 -- Magic Conch icon sprite (initialized like hit counter mod)
 local conchSprite = Sprite()
@@ -51,6 +52,8 @@ end
 -- Render room attempts counter
 function MagicConch_Render:RenderRoomAttempts(mod)
     if not mod or not mod.Config then return end
+    -- mc hud pose off: tools/hud_check.py captures the screen without the counter
+    if mod.HideCounterForTest then return end
     
     -- Update sprite if needed
     updateSprite(mod)
@@ -81,17 +84,15 @@ function MagicConch_Render:RenderRoomAttempts(mod)
     end
     -- No need to query state; we render if last data exists
     
-    -- Position from config (fallback to defaults if missing)
-    local iconX = (mod.Config.iconX ~= nil) and mod.Config.iconX
-    local iconY = (mod.Config.iconY ~= nil) and mod.Config.iconY
-    local textX = iconX + 10
-    local textY = iconY - 17
-    
+    -- Fixed distances from the bottom-right corner, following HUD Offset like the pill/card slot
+    local layout = MagicConch_Hud.Layout(mod.Config, Isaac.GetScreenWidth(), Isaac.GetScreenHeight(), Options.HUDOffset)
+    local iconX, iconY = layout.iconX, layout.iconY
+    -- Conch's Blessing reads iconX/iconY to draw over this icon
+    mod.Config.iconX, mod.Config.iconY = iconX, iconY
+
     -- Render last result type if available (persist as long as data exists for the room)
     if lastType and lastType ~= "" then
-        local typeX = iconX
-        local typeY = iconY - 30
-        Isaac.RenderText(tostring(lastType), typeX, typeY, 0.6, 0.6, 0.6, 1)
+        Isaac.RenderText(tostring(lastType), layout.typeX, layout.typeY, 0.6, 0.6, 0.6, 1)
     end
     
     -- Render Magic Conch icon (like hit counter mod)
@@ -110,7 +111,7 @@ function MagicConch_Render:RenderRoomAttempts(mod)
     end
     
     -- Render text with faded color (R=0.6, G=0.6, B=0.6 for dimmed appearance)
-    Isaac.RenderText(usageText, textX, textY, 0.6, 0.6, 0.6, 1)
+    Isaac.RenderText(usageText, layout.textX, layout.textY, 0.6, 0.6, 0.6, 1)
 end
 
 function MagicConch_Render:Render(mod, displayText, displayTimer, MagicConch_Lang, fontObj)

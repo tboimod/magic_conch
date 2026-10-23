@@ -3,6 +3,7 @@
 -- API reference: https://wofsauge.github.io/IsaacDocs/rep/RNG.html
 local Diagnostics = {}
 local RoomTests = include("magic_conch_rng_rooms")
+local HudTest = include("magic_conch_hud_test")
 local TYPES = { "positive", "neutral", "negative" }
 local SHIFT_INDEX = 35
 local UINT32_MAX = 4294967295
@@ -310,7 +311,9 @@ function Diagnostics.Install(mod, lang)
     end
     function api.IsRunning() return job ~= nil end
     function api.Command(_, command, parameters)
-        if string.lower(command) ~= "mc" then return end
+        -- Mod Config Menu also toggles its menu on "mc"; "conch" runs the same commands without that.
+        local name = string.lower(command)
+        if name ~= "mc" and name ~= "conch" then return end
         local args = {}
         for arg in (parameters or ""):gmatch("%S+") do args[#args + 1] = arg end
         local action = string.lower(args[1] or "help")
@@ -324,8 +327,9 @@ function Diagnostics.Install(mod, lang)
             else log("Usage: mc watch [on|off]") end
             return
         end
+        if action == "hud" then HudTest.Command(mod, args); return end
         if action ~= "test" and action ~= "predict" then
-            log("Usage: mc test [samples=10000] [rounds=5] [seed=current] | mc test rooms [runs=1000] [seed=current] | mc predict [count=10] | mc watch | mc stats | mc stop")
+            log("Usage: mc test [samples=10000] [rounds=5] [seed=current] | mc test rooms [runs=1000] [seed=current] | mc predict [count=10] | mc watch | mc stats | mc stop | mc hud")
             return
         end
         if job then log("A test is running. Use mc stop before starting another."); return end

@@ -353,38 +353,38 @@ function MagicConch_MCM.Setup(mod, MagicConch_Lang, MagicConch_Config)
         Info = {"Fortune Machine: Shows text like fortune teller machine", "Item-like: Shows main text with type subtitle like item pickup"},
     })
 
-    -- Icon Position (X)
+    -- Counter Position (points from the right edge)
     ModConfigMenu.AddSetting(category, "Display", {
         Type = ModConfigMenu.OptionType.NUMBER,
-        CurrentSetting = function() return mod.Config.iconX end,
+        CurrentSetting = function() return mod.Config.counterRight end,
         Minimum = 0,
-        Maximum = 800,
-        ModifyBy = 5,
+        Maximum = 400,
+        ModifyBy = 1,
         Display = function()
-            return "Icon X: " .. tostring(mod.Config.iconX)
+            return "Counter From Right: " .. tostring(mod.Config.counterRight)
         end,
         OnChange = function(n)
-            mod.Config.iconX = n
+            mod.Config.counterRight = n
             MagicConch_Config.Save(mod)
         end,
-        Info = {"Set the X position of the Magic Conch icon.", "Text position follows icon X automatically."},
+        Info = {"Distance of the usage counter from the right edge, in HUD points.", "Same at every resolution and moves with HUD Offset like the pill/card slot."},
     })
 
-    -- Icon Position (Y)
+    -- Counter Position (points from the bottom edge)
     ModConfigMenu.AddSetting(category, "Display", {
         Type = ModConfigMenu.OptionType.NUMBER,
-        CurrentSetting = function() return mod.Config.iconY end,
+        CurrentSetting = function() return mod.Config.counterBottom end,
         Minimum = 0,
-        Maximum = 450,
-        ModifyBy = 5,
+        Maximum = 250,
+        ModifyBy = 1,
         Display = function()
-            return "Icon Y: " .. tostring(mod.Config.iconY)
+            return "Counter From Bottom: " .. tostring(mod.Config.counterBottom)
         end,
         OnChange = function(n)
-            mod.Config.iconY = n
+            mod.Config.counterBottom = n
             MagicConch_Config.Save(mod)
         end,
-        Info = {"Set the Y position of the Magic Conch icon.", "Text position is offset from the icon and does not need a separate setting."},
+        Info = {"Distance of the usage counter from the bottom edge, in HUD points.", "Same at every resolution and moves with HUD Offset like the pill/card slot."},
     })
 
     -- Debug Category

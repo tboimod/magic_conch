@@ -4,6 +4,7 @@
 ---@field Save fun(mod: table)
 ---@field Reset fun(mod: table)
 local MagicConch_Config = {}
+local MagicConch_Hud = include("magic_conch_hud")
 
 local VERSION = "1.0" -- Version of the mod
 MagicConch_Config.VERSION = VERSION
@@ -22,8 +23,8 @@ local DefaultConfig = {
     attemptsPerRoom = 0, -- Number of attempts allowed per room (0 = unlimited)
     
     -- UI Positions
-    iconX = 430,       -- Magic Conch icon X position
-    iconY = 265,       -- Magic Conch icon Y position
+    counterRight = MagicConch_Hud.DEFAULT_RIGHT,   -- usage text, points from the right edge (plus HUD Offset)
+    counterBottom = MagicConch_Hud.DEFAULT_BOTTOM, -- usage text, points from the bottom edge (plus HUD Offset)
     resultPosition = false, -- false: native HUD; {x,y}: custom result text top-left
     
     -- Probability Weights (Total doesn't need to be 100, but Recommended)
@@ -66,17 +67,54 @@ function MagicConch_Config.Init(mod)
     return mod.Config
 end
 
--- Load the config
----@param mod table
----@return boolean
+-- Dev tools append "__MCQ__CMD|<console command>" lines after the JSON blob
+-- (tools/queue.sh). They are kept until TakeQueue hands them to the game.
+local QUEUE_PREFIX = "__MCQ__"
+
+-- Internal: split the save file into the JSON text and queued lines
+local function readRaw(mod)
+    if not mod:HasData() then return "", {} end
+    local ok, raw = pcall(function() return Isaac.LoadModData(mod) end)
+    if not ok or type(raw) ~= "string" then return "", {} end
+    local body, queue = {}, {}
+    for line in raw:gmatch("[^\r\n]+") do
+        if line:sub(1, #QUEUE_PREFIX) == QUEUE_PREFIX then
+            queue[#queue + 1] = line
+        else
+            body[#body + 1] = line
+        end
+    end
+    return table.concat(body, "\n"), queue
+end
+
 -- Internal: load full saved blob
 local function loadAll(mod)
-    if not mod:HasData() then return {} end
-    local ok, data = pcall(function() return json.decode(Isaac.LoadModData(mod)) end)
+    local body, queue = readRaw(mod)
+    local ok, data = pcall(function() return json.decode(body) end)
     if ok and type(data) == "table" then
-        return data
+        return data, queue
     end
-    return {}
+    return {}, queue
+end
+
+-- Internal: write the blob, keeping queued lines that were not consumed yet
+local function writeAll(mod, data, queue)
+    local lines = { json.encode(data) }
+    for _, line in ipairs(queue) do lines[#lines + 1] = line end
+    Isaac.SaveModData(mod, table.concat(lines, "\n"))
+end
+
+-- Remove queued lines from the save file and return them as { kind, text }
+function MagicConch_Config.TakeQueue(mod)
+    local body, queue = readRaw(mod)
+    if #queue == 0 then return {} end
+    Isaac.SaveModData(mod, body ~= "" and body or "{}")
+    local entries = {}
+    for _, line in ipairs(queue) do
+        local kind, text = line:sub(#QUEUE_PREFIX + 1):match("^(%u+)|(.+)$")
+        if kind then entries[#entries + 1] = { kind = kind, text = text } end
+    end
+    return entries
 end
 
 -- Load the config
@@ -92,6 +130,9 @@ function MagicConch_Config.Load(mod)
                 mod.Config[k] = source[k]
             end
         end
+        if source.counterRight == nil then
+            MagicConch_Hud.MigrateLegacy(mod.Config, source.iconX, source.iconY)
+        end
         return true
     end
     return false
@@ -100,19 +141,19 @@ end
 -- Save the config
 function MagicConch_Config.Save(mod)
     -- Preserve existing runtime/state while updating config
-    local data = loadAll(mod)
+    local data, queue = loadAll(mod)
     data.config = mod.Config
     data.version = VERSION
-    Isaac.SaveModData(mod, json.encode(data))
+    writeAll(mod, data, queue)
 end
 
 -- Runtime (per-run) persistence helpers
 function MagicConch_Config.SaveRuntime(mod, runtime)
-    local data = loadAll(mod)
+    local data, queue = loadAll(mod)
     data.config = data.config or mod.Config or {}
     data.runtime = runtime or {}
     data.version = VERSION
-    Isaac.SaveModData(mod, json.encode(data))
+    writeAll(mod, data, queue)
 end
 
 function MagicConch_Config.LoadRuntime(mod)

@@ -75,11 +75,16 @@ Game = function() return {
         ShowItemText=function(_, text, subtitle) nativeDraws[#nativeDraws+1]={text=text,subtitle=subtitle,style=1} end,
         ShowFortuneText=function(_, text) nativeDraws[#nativeDraws+1]={text=text,style=0} end} end,
 } end
-Isaac = {ConsoleOutput=function() end, GetPlayer=function() return testPlayer end, RenderText=function() end,
+screenWidth, screenHeight, textDraws = 512, 288, {}
+Isaac = {ConsoleOutput=function() end, GetPlayer=function() return testPlayer end,
+    RenderText=function(text, x, y) textDraws[#textDraws+1]={text=text,x=x,y=y} end,
+    GetScreenWidth=function() return screenWidth end, GetScreenHeight=function() return screenHeight end,
     SaveModData=function(_, value) saved=value; saves=saves+1 end,
     LoadModData=function() return saved end}
 RegisterMod = function() return {HasData=function() return saved ~= nil end, AddCallback=function() end} end
+activeRun=false  -- game boot: the run starts after the mod loads
 mod = include("magic_conch_core")
+activeRun=true
 local unavailable, reason = modules.magic_conch_api.PreviewResult()
 assert(unavailable == nil and reason == "API_NOT_READY")
 assert(modules.magic_conch_api.GetCurrentRoomUsage() == nil)

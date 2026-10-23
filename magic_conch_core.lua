@@ -459,6 +459,25 @@ function MagicConch:OnUpdate()
     end
 end
 
+-- Run console commands that tools/queue.sh appended to the save file (every 10 updates)
+local QUEUE_POLL_INTERVAL = 10
+local queuePollTimer = 0
+
+function MagicConch:OnRuntimeQueue()
+    queuePollTimer = queuePollTimer + 1
+    if queuePollTimer < QUEUE_POLL_INTERVAL then return end
+    queuePollTimer = 0
+    for _, entry in ipairs(MagicConch_Config.TakeQueue(MagicConch)) do
+        if entry.kind == "CMD" then
+            Isaac.DebugString("[MagicConch] Queue command: " .. entry.text)
+            Isaac.ExecuteCommand(entry.text)
+        elseif entry.kind == "MSG" then
+            Isaac.DebugString("[MagicConch] " .. entry.text)
+            MagicConch.print(entry.text)
+        end
+    end
+end
+
 function MagicConch:OnRender()
     -- Always render (for room attempts counter)
     MagicConch_Render:Render(MagicConch, nil, 0, MagicConch_Lang, fontObj)
@@ -580,6 +599,7 @@ end
 -- Callbacks
 MagicConch:AddCallback(ModCallbacks.MC_POST_UPDATE, MagicConch.OnHotkeyInput)
 MagicConch:AddCallback(ModCallbacks.MC_POST_UPDATE, MagicConch.OnUpdate)
+MagicConch:AddCallback(ModCallbacks.MC_POST_UPDATE, MagicConch.OnRuntimeQueue)
 MagicConch:AddCallback(ModCallbacks.MC_POST_RENDER, MagicConch.OnRender)
 MagicConch:AddCallback(ModCallbacks.MC_POST_GAME_STARTED, MagicConch.OnGameStart)
 MagicConch:AddCallback(ModCallbacks.MC_POST_NEW_LEVEL, MagicConch.OnNewLevel)
@@ -591,5 +611,10 @@ MagicConch.API = nil
 
 -- API initialization flag to prevent duplicate initialization
 local apiInitialized = false
+
+-- luamod during a run gets no MC_POST_GAME_STARTED; restore saved state like a continue
+if Game():GetNumPlayers() > 0 then
+    MagicConch:OnGameStart(true)
+end
 
 return MagicConch

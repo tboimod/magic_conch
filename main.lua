@@ -1,5 +1,6 @@
 -- Magic Conch - Loader
-require("magic_conch_core")
+-- include, not require: require caches the module, so luamod would skip re-registering callbacks
+include("magic_conch_core")
 
 -----------------------------------------------------------
 ----=         Magic Conch Mod               =----

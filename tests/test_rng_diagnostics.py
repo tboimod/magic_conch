@@ -76,8 +76,12 @@ lua.globals().randomModule = lua.execute((ROOT / "magic_conch_random.lua").read_
 lua.execute('''include = function(name)
     if name == "magic_conch_random" then return randomModule end
     if name == "magic_conch_rng_rooms" then return roomTests end
+    if name == "magic_conch_hud" then return hudModule end
+    if name == "magic_conch_hud_test" then return hudTest end
     error("Unexpected include: " .. name)
 end''')
+lua.globals().hudModule = lua.execute((ROOT / "magic_conch_hud.lua").read_text(encoding="utf-8"))
+lua.globals().hudTest = lua.execute((ROOT / "magic_conch_hud_test.lua").read_text(encoding="utf-8"))
 lua.globals().lang = lua.execute((ROOT / "magic_conch_lang.lua").read_text(encoding="utf-8"))
 lua.globals().roomTests = lua.execute((ROOT / "magic_conch_rng_rooms.lua").read_text(encoding="utf-8"))
 lua.globals().diagnostics = lua.execute((ROOT / "magic_conch_rng_test.lua").read_text(encoding="utf-8"))
@@ -117,6 +121,10 @@ for _, args in ipairs({"test 0", "test 100 0", "test 100 1 0", "test 100 1 42949
 end
 api.Command(nil, "mc", "predict 5")
 assert(logs[#logs]:find("prediction=MATCH", 1, true))
+-- "conch" is the same command without Mod Config Menu's "mc" menu toggle.
+local before = #logs
+api.Command(nil, "Conch", "predict 5")
+assert(#logs > before and logs[#logs]:find("prediction=MATCH", 1, true))
 assert(context.usageCount == 4)
 assert(api.Command(nil, "mc", "test") == nil)
 local resumes = 0
