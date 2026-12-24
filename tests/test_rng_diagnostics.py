@@ -1,4 +1,5 @@
-"""Local Lua 5.3 checks. The RNG shim tests plumbing, NOT Isaac's RNG quality.
+"""Local checks on LuaJIT, the engine REPENTOGON 2.0 runs mods on (every file is
+also compiled as Lua 5.3; test_keyed_random.py proves both draw alike). The RNG shim tests plumbing, NOT Isaac's RNG quality.
 
 Run: python tests/test_rng_diagnostics.py  (requires lupa)
 Native RNG evidence must come from `mc test` inside Isaac and log.txt.
@@ -12,8 +13,11 @@ from aggregate_room_log import parse_log
 
 from lupa.lua53 import LuaRuntime
 
+import luajit_runtime
+
 ROOT = Path(__file__).resolve().parents[1]
-lua = LuaRuntime(unpack_returned_tuples=True)
+lua53 = LuaRuntime(unpack_returned_tuples=True)
+lua = luajit_runtime.runtime()
 lua.execute(r'''
 context = { startSeed = 123456789, roomIndex = 84, usageCount = 4, roomFrame = 1 }
 fixtureRooms = {
@@ -61,9 +65,10 @@ RNG = function()
         end,
         RandomInt = function(_, max)
             assert(max >= 1 and max % 1 == 0)
-            seed = (seed ~ (seed << 13)) & 0xffffffff
-            seed = (seed ~ (seed >> 17)) & 0xffffffff
-            seed = (seed ~ (seed << 5)) & 0xffffffff
+            local bit = require("bit")
+            seed = bit.bxor(seed, bit.lshift(seed, 13))
+            seed = bit.bxor(seed, bit.rshift(seed, 17))
+            seed = bit.bxor(seed, bit.lshift(seed, 5)) % 4294967296
             return seed % max
         end,
     }
@@ -71,7 +76,8 @@ end
 ''')
 
 for path in ROOT.glob("*.lua"):
-    lua.execute("assert(load(...))", path.read_text(encoding="utf-8"))
+    for engine in (lua53, lua):
+        engine.execute("assert(load(...))", path.read_text(encoding="utf-8"))
 lua.globals().randomModule = lua.execute((ROOT / "magic_conch_random.lua").read_text(encoding="utf-8"))
 lua.execute('''include = function(name)
     if name == "magic_conch_random" then return randomModule end
@@ -227,7 +233,7 @@ with tempfile.TemporaryDirectory() as directory:
                 n = row["n"] - lag
                 assert abs(row[metric] - n * p) / math.sqrt(n * p * (1-p)) < 6
     evidence = {
-        "backend": "actual production Lua 5.3 keyed algorithm; no engine RNG used for these rows",
+        "backend": "actual production Lua keyed algorithm; no engine RNG used for these rows",
         "seed": 123456789, "sequenceDraws": 550000, "roomDraws": 1028011,
         "scope": "synthetic contexts; three room descriptors are mocked, not native gameplay",
         "threshold": "fixed 6-standard-deviation regression screens; overlapping strata are not independent tests",
@@ -250,7 +256,7 @@ with tempfile.TemporaryDirectory() as directory:
         raise AssertionError("Incomplete latest block accepted")
     except ValueError as error:
         assert "incomplete" in str(error)
-print("PASS: Lua 5.3 syntax; 19,200 legacy equivalence checks; 1,650,000 sequence + 3,084,036 room diagnostic draws")
+print("PASS: Lua 5.3 and LuaJIT syntax; 19,200 legacy equivalence checks; 1,650,000 sequence + 3,084,036 room diagnostic draws")
 print("PASS: predictions, fixed weights/forced replies, periodicity, bounds, cancellation, config isolation")
 print("PASS: room/row/column/use strata, spatial transitions, floor/dimension collisions, timing, actual-floor fixture, optional watch")
 print("keyed executes the actual production Lua algorithm. Native Isaac RNG comparisons use a TEST SHIM here.")

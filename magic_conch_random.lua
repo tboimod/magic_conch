@@ -1,38 +1,98 @@
 -- Stateless, room-and-counter keyed PRNG. No global or game RNG is consumed.
 -- SplitMix64 mixer: Sebastiano Vigna, public domain (2015).
 -- https://prng.di.unimi.it/splitmix64.c
--- Lua 5.3 integer arithmetic intentionally wraps modulo 2^64.
 local Random = { VERSION = 2, TYPE_DOMAIN = 0x54595045, TEXT_DOMAIN = 0x54455854 }
-local STEP = 0x9e3779b97f4a7c15
 local FIELDS = { "startSeed", "stage", "stageType", "dimension", "roomIndex", "roomListIndex",
     "spawnSeed", "decorationSeed", "usageCount" }
 
 local function integer(value) return math.tointeger(value) or 0 end
 
-local function mix(value)
-    value = (value ~ (value >> 30)) * 0xbf58476d1ce4e5b9
-    value = (value ~ (value >> 27)) * 0x94d049bb133111eb
-    return value ~ (value >> 31)
+-- A 64-bit word is a high and a low unsigned 32-bit half, worked on with plain
+-- arithmetic. REPENTOGON 2.0 runs mods on LuaJIT, whose numbers are doubles:
+-- 64-bit integer operators there lost every bit, each key became 0 and each
+-- answer the first positive one. Every step below stays under 2^53, so it gives
+-- the same bits there and on the game's own Lua 5.3.
+local WORD, HALF = 4294967296, 65536
+local floor = math.floor
+local STEP_HI, STEP_LO = 0x9e3779b9, 0x7f4a7c15
+
+-- XOR of two bytes, looked up in a table built once: XOR[a * 256 + b].
+local XOR = {}
+for a = 0, 255 do
+    for b = 0, 255 do
+        local x, y, bit, out = a, b, 1, 0
+        for _ = 1, 8 do
+            if x % 2 ~= y % 2 then out = out + bit end
+            x, y, bit = floor(x / 2), floor(y / 2), bit * 2
+        end
+        XOR[a * 256 + b] = out
+    end
+end
+
+-- Byte by byte; dividing after the remainder is taken off needs no floor.
+local function xor(a, b)
+    local a0, b0 = a % 256, b % 256
+    a, b = (a - a0) / 256, (b - b0) / 256
+    local a1, b1 = a % 256, b % 256
+    a, b = (a - a1) / 256, (b - b1) / 256
+    local a2, b2 = a % 256, b % 256
+    a, b = (a - a2) / 256, (b - b2) / 256
+    return ((XOR[a * 256 + b] * 256 + XOR[a2 * 256 + b2]) * 256 + XOR[a1 * 256 + b1]) * 256 + XOR[a0 * 256 + b0]
+end
+
+local function add(ahi, alo, bhi, blo)
+    local lo = alo + blo
+    return (ahi + bhi + floor(lo / WORD)) % WORD, lo % WORD
+end
+
+-- The low 64 bits of a product, from 16-bit limbs.
+local function mul(ahi, alo, bhi, blo)
+    local a0, a2, b0, b2 = alo % HALF, ahi % HALF, blo % HALF, bhi % HALF
+    local a1, a3, b1, b3 = (alo - a0) / HALF, (ahi - a2) / HALF, (blo - b0) / HALF, (bhi - b2) / HALF
+    local c0 = a0 * b0
+    local r0 = c0 % HALF
+    local c1 = (c0 - r0) / HALF + a0 * b1 + a1 * b0
+    local r1 = c1 % HALF
+    local c2 = (c1 - r1) / HALF + a0 * b2 + a1 * b1 + a2 * b0
+    local r2 = c2 % HALF
+    local c3 = (c2 - r2) / HALF + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0
+    return (c3 % HALF) * HALF + r2, r1 * HALF + r0
+end
+
+-- value ~ (value >> bits); `unit` is 2^bits and `rest` 2^(32 - bits).
+local function xorshift(hi, lo, unit, rest)
+    local low = hi % unit
+    return xor(hi, (hi - low) / unit), xor(lo, low * rest + (lo - lo % unit) / unit)
+end
+
+local function mix(hi, lo)
+    hi, lo = xorshift(hi, lo, 1073741824, 4) -- 30
+    hi, lo = mul(hi, lo, 0xbf58476d, 0x1ce4e5b9)
+    hi, lo = xorshift(hi, lo, 134217728, 32) -- 27
+    hi, lo = mul(hi, lo, 0x94d049bb, 0x133111eb)
+    return xorshift(hi, lo, 2147483648, 2) -- 31
 end
 
 function Random.Key(context)
     -- Fold each field in order: room+1/use=0 cannot alias room/use=1 by addition.
-    local key = 0x4d414749434f4e32 -- domain/version: MAGICON2
+    local hi, lo = 0x4d414749, 0x434f4e32 -- domain/version: MAGICON2
     for _, field in ipairs(FIELDS) do
-        key = mix(key ~ mix(integer(context[field]) + STEP))
+        local value = integer(context[field])
+        local fhi, flo = mix(add(floor(value / WORD) % WORD, value % WORD, STEP_HI, STEP_LO))
+        hi, lo = mix(xor(hi, fhi), xor(lo, flo))
     end
-    return key
+    return { hi = hi, lo = lo }
 end
 
 function Random.Bounded(key, domain, maximum)
-    assert(math.tointeger(maximum) and maximum >= 1 and maximum <= 0x100000000, "invalid random bound")
+    assert(math.tointeger(maximum) and maximum >= 1 and maximum <= WORD, "invalid random bound")
     -- Rejection removes the modulo bias for totals not dividing 2^32.
-    local limit = 0x100000000 - (0x100000000 % maximum)
-    local state = key ~ domain
+    local limit = WORD - (WORD % maximum)
+    local hi, lo = key.hi, xor(key.lo, domain)
     while true do
-        state = state + STEP
-        local word = (mix(state) >> 32) & 0xffffffff
-        if word < limit then return word % maximum end
+        hi, lo = add(hi, lo, STEP_HI, STEP_LO)
+        local word = mix(hi, lo) -- the high half
+        if word < limit then return math.tointeger(word % maximum) end
     end
 end
 
