@@ -44,7 +44,9 @@ local gameState = {
     -- Room usage tracking
     -- { [roomKey] = { count = number, lastType = string|nil, lastResponse = string|nil } }
     roomUsageCount = {},
-    currentRoomKey = nil
+    currentRoomKey = nil,
+    -- { [floorKey] = number }
+    floorUsageCount = {}
 }
 
 local function getTiming()
@@ -95,19 +97,30 @@ local function getCurrentRoomLastResponse()
     return nil
 end
 
--- Check if we can use Magic Conch in current room
-local function canUseMagicConchInRoom()
-    local maxAttempts = MagicConch.Config.attemptsPerRoom
-    -- 0 means unlimited usage
-    if maxAttempts == 0 then
-        return true
-    end
-    local currentUsage = getCurrentRoomUsage()
-    return currentUsage < maxAttempts
+local function getCurrentFloorUsage()
+    return gameState.floorUsageCount[MagicConch_Random.FloorKey()] or 0
 end
 
--- Increment room usage count
-local function incrementRoomUsage()
+-- The limit that blocks the next use: "ROOM_LIMIT", "FLOOR_LIMIT" or nil. 0 means unlimited.
+local function getReachedLimit()
+    local perRoom, perFloor = MagicConch.Config.attemptsPerRoom or 0, MagicConch.Config.attemptsPerFloor or 0
+    if perRoom > 0 and getCurrentRoomUsage() >= perRoom then return "ROOM_LIMIT" end
+    if perFloor > 0 and getCurrentFloorUsage() >= perFloor then return "FLOOR_LIMIT" end
+    return nil
+end
+
+-- Continue enters its room before MC_POST_GAME_STARTED: until the saved counts are
+-- loaded there, saving would replace them with the ones in memory (none after a restart).
+local runtimeLoaded = false
+
+local function saveRuntime()
+    if not runtimeLoaded then return end
+    MagicConch_Config.SaveRuntime(MagicConch, { roomUsageCount = gameState.roomUsageCount,
+        currentRoomKey = gameState.currentRoomKey, floorUsageCount = gameState.floorUsageCount })
+end
+
+-- Count one use for the current room and floor
+local function incrementUsage()
     local roomKey = getCurrentRoomKey()
     local entry = gameState.roomUsageCount[roomKey]
     if type(entry) ~= "table" then
@@ -116,6 +129,7 @@ local function incrementRoomUsage()
     entry.count = (entry.count or 0) + 1
     gameState.roomUsageCount[roomKey] = entry
     gameState.currentRoomKey = roomKey
+    gameState.floorUsageCount[MagicConch_Random.FloorKey()] = getCurrentFloorUsage() + 1
 end
 
 -- Remove all pickups and items in the current room (Delete Mode)
@@ -214,12 +228,13 @@ local function resetGameState()
     gameState.lastInputTime = 0
 end
 
--- Reset room usage count for a new run.
-local function resetRoomUsageCount()
+-- Reset the usage counts for a new run.
+local function resetUsageCount()
     gameState.roomUsageCount = {}
     gameState.currentRoomKey = nil
+    gameState.floorUsageCount = {}
     if MagicConch.Config.debugMode then
-        MagicConch.printDebug("Room usage count reset")
+        MagicConch.printDebug("Usage count reset")
     end
 end
 
@@ -413,16 +428,15 @@ function MagicConch:OnHotkeyInput()
             -- Allow input during idle or displaying states
             if gameState.state ~= "idle" and gameState.state ~= "displaying" then return end
 
-            -- Check room usage limit only when key is pressed
-            if not canUseMagicConchInRoom() then
+            -- Check the usage limits only when key is pressed
+            local reachedLimit = getReachedLimit()
+            if reachedLimit then
                 -- Play error buzz sound when limit is reached
                 local sfxManager = SFXManager()
                 sfxManager:Play(SoundEffect.SOUND_BOSS2INTRO_ERRORBUZZ, 0.5) -- Lower volume for feedback
                 
                 if MagicConch.Config.debugMode then
-                    local currentUsage = getCurrentRoomUsage()
-                    local maxAttempts = MagicConch.Config.attemptsPerRoom
-                    MagicConch.printDebug("Room usage limit reached: " .. currentUsage .. "/" .. maxAttempts .. " - Error sound played")
+                    MagicConch.printDebug("Usage limit reached: " .. reachedLimit .. " - Error sound played")
                 end
                 return
             end
@@ -435,9 +449,9 @@ function MagicConch:OnHotkeyInput()
                 -- The shared API path has already committed one successful use.
                 if success then
                     if MagicConch.Config.debugMode then
-                        local currentUsage = getCurrentRoomUsage()
-                        local maxAttempts = MagicConch.Config.attemptsPerRoom
-                        MagicConch.printDebug("Magic Conch executed successfully, usage: " .. currentUsage .. "/" .. maxAttempts)
+                        MagicConch.printDebug("Magic Conch executed successfully, usage: room "
+                            .. getCurrentRoomUsage() .. "/" .. MagicConch.Config.attemptsPerRoom
+                            .. ", floor " .. getCurrentFloorUsage() .. "/" .. MagicConch.Config.attemptsPerFloor)
                     end
                 else
                     if MagicConch.Config.debugMode then
@@ -496,10 +510,19 @@ function MagicConch:GetCurrentRoomUsage()
     return getCurrentRoomUsage()
 end
 
+function MagicConch:GetCurrentFloorUsage()
+    return getCurrentFloorUsage()
+end
+
+-- Shared by the hotkey and the API
+function MagicConch:GetReachedLimit()
+    return getReachedLimit()
+end
+
 -- Both hotkey and API activation commit exactly one successful use here.
-function MagicConch:RecordRoomUse()
-    incrementRoomUsage()
-    MagicConch_Config.SaveRuntime(self, { roomUsageCount = gameState.roomUsageCount, currentRoomKey = gameState.currentRoomKey })
+function MagicConch:RecordUse()
+    incrementUsage()
+    saveRuntime()
 end
 
 -- Public function to get current room last result type
@@ -521,6 +544,7 @@ function MagicConch:OnGameStart(isSave)
     MagicConch_Config.Load(MagicConch)
     -- Load runtime (persist across reloads), but reset for brand new runs
     local runtime = MagicConch_Config.LoadRuntime(MagicConch)
+    runtimeLoaded = true
     if isSave then
         -- Continue existing run: restore roomUsageCount and currentRoomKey
         if type(runtime) == "table" then
@@ -530,12 +554,13 @@ function MagicConch:OnGameStart(isSave)
             if type(runtime.currentRoomKey) == "string" then
                 gameState.currentRoomKey = runtime.currentRoomKey
             end
+            -- Runs saved before the floor limit existed have no floor counts
+            gameState.floorUsageCount = type(runtime.floorUsageCount) == "table" and runtime.floorUsageCount or {}
         end
     else
         -- New run: ensure runtime is reset
-        gameState.roomUsageCount = {}
-        gameState.currentRoomKey = nil
-        MagicConch_Config.SaveRuntime(MagicConch, { roomUsageCount = {}, currentRoomKey = nil })
+        resetUsageCount()
+        saveRuntime()
     end
     MagicConch_MCM.Setup(MagicConch, MagicConch_Lang, MagicConch_Config)
     
@@ -544,11 +569,6 @@ function MagicConch:OnGameStart(isSave)
     
     loadCurrentLanguageFont(MagicConch.Config)
     resetGameState()
-    
-    -- Only reset on brand new game; for continue, keep loaded runtime
-    if not isSave then
-        resetRoomUsageCount()
-    end
     
     -- Initialize current room key
     gameState.currentRoomKey = getCurrentRoomKey()
@@ -573,13 +593,13 @@ function MagicConch:OnNewRoom()
     -- Update current room key when entering new room
     gameState.currentRoomKey = getCurrentRoomKey()
     -- Persist runtime after room change
-    MagicConch_Config.SaveRuntime(MagicConch, { roomUsageCount = gameState.roomUsageCount, currentRoomKey = gameState.currentRoomKey })
+    saveRuntime()
 end
 
 function MagicConch:OnNewLevel()
     -- Keep counters for previously visited floors. New room identities start at 0.
     resetGameState()
-    MagicConch_Config.SaveRuntime(MagicConch, { roomUsageCount = gameState.roomUsageCount, currentRoomKey = gameState.currentRoomKey })
+    saveRuntime()
     
     if MagicConch.Config.debugMode then
         local level = Game():GetLevel()
@@ -592,7 +612,8 @@ end
 function MagicConch:OnGameExit()
     MagicConch_Config.Save(MagicConch)
     -- Save runtime so data persists across reload/continue
-    MagicConch_Config.SaveRuntime(MagicConch, { roomUsageCount = gameState.roomUsageCount, currentRoomKey = gameState.currentRoomKey })
+    saveRuntime()
+    runtimeLoaded = false
     resetGameState()
 end
 

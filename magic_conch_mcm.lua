@@ -55,6 +55,24 @@ function MagicConch_MCM.Setup(mod, MagicConch_Lang, MagicConch_Config)
         Info = {"Number of times you can use Magic Conch per room.", "Set to 0 for unlimited usage."},
     })
 
+    -- Attempts per Floor
+    ModConfigMenu.AddSetting(category, "General", {
+        Type = ModConfigMenu.OptionType.NUMBER,
+        CurrentSetting = function() return mod.Config.attemptsPerFloor end,
+        Minimum = 0,
+        Maximum = 30,
+        Display = function()
+            local attempts = mod.Config.attemptsPerFloor
+            return "Attempts per Floor: " .. (attempts == 0 and "Unlimited" or tostring(attempts))
+        end,
+        OnChange = function(n)
+            mod.Config.attemptsPerFloor = n
+            MagicConch_Config.Save(mod)
+        end,
+        Info = {"Number of times you can use Magic Conch per floor. The counter shows it after F.",
+            "Set to 0 for unlimited usage. Works together with the room limit."},
+    })
+
     -- Language Selection (0:Auto, 1:EN, 2:KR ...)
     ModConfigMenu.AddSetting(category, "General", {
         Type = ModConfigMenu.OptionType.NUMBER,

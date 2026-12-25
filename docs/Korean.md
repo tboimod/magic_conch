@@ -349,6 +349,7 @@ end
 | `GetNextResultReservation(owner)` | 예약 복사본 조회, 선택적으로 소유자 제한 | 선택적 string | table/nil |
 | `ClearNextResultReservation(owner)` | 해당 소유자의 예약만 취소 | string | boolean |
 | `GetCurrentRoomUsage()` | 현재 방의 성공한 활성화 횟수 | - | number 또는 nil, 오류 코드 |
+| `GetCurrentFloorUsage()` | 현재 층의 성공한 활성화 횟수 | - | number 또는 nil, 오류 코드 |
 | `GetResultPosition()` | 다음 결과의 표시 방식·좌표 | - | table 또는 nil, 오류 코드 |
 | `SetResultPosition(x, y)` | 결과 텍스트 화면 좌표 설정·저장 | number, number | boolean, 오류 코드 |
 | `ResetResultPosition()` | 게임 기본 HUD 표시로 복원·저장 | - | boolean, 오류 코드 |
@@ -374,7 +375,7 @@ end
 
 `.`으로 호출합니다. `offset`은 현재 미소비 횟수로부터 얼마나 뒤를 볼지이며 기본값 0입니다. 반환값은 `{id, text, type, forced, usageCount, useNumber, offset}`입니다. `usageCount`는 추첨 직전 횟수이고 `useNumber = usageCount + 1`입니다. 각 호출은 새 테이블을 반환합니다. `options`에는 아래 실행 함수와 같은 답변 지정을 넣을 수 있습니다.
 
-조회는 사용 횟수·RNG 상태를 소비하지 않고 저장, 애니메이션, 소리, 관측 로그, 등록 콜백을 실행하지 않습니다. 비활성화, 연출 진행 중, 방별 횟수 제한 상태에서도 예상 결과를 계산할 수 있지만 실제 활성화 가능 여부를 뜻하지는 않습니다. 연출 중에는 이미 시작한 답변이 아니라 **다음 미소비 사용**의 답변입니다.
+조회는 사용 횟수·RNG 상태를 소비하지 않고 저장, 애니메이션, 소리, 관측 로그, 등록 콜백을 실행하지 않습니다. 비활성화, 연출 진행 중, 방별·층별 횟수 제한 상태에서도 예상 결과를 계산할 수 있지만 실제 활성화 가능 여부를 뜻하지는 않습니다. 연출 중에는 이미 시작한 답변이 아니라 **다음 미소비 사용**의 답변입니다.
 
 방·런·확률/강제 응답 설정·사용 횟수가 그대로라면 이후 성공한 `TriggerMagicConch` 결과와 일치합니다. 다른 사용이 끼어들거나 설정이 바뀌면 다시 조회하세요. 언어를 바꾸면 문구는 번역되고 ID는 같습니다. 다른 방 조회는 지원하지 않습니다.
 
@@ -422,7 +423,7 @@ local position = api.GetResultPosition()
 -- api.ResetResultPosition() -- 기본 게임 HUD로 복원
 ```
 
-횟수 조회는 값을 바꾸지 않습니다. 초기화 전이나 런이 없으면 `nil, "API_NOT_READY"` 또는 `nil, "NO_ACTIVE_RUN"`을 반환합니다. 일반·강제 실행 모두 성공한 활성화만 1회씩 포함합니다.
+횟수 조회는 값을 바꾸지 않습니다. 초기화 전이나 런이 없으면 `nil, "API_NOT_READY"` 또는 `nil, "NO_ACTIVE_RUN"`을 반환합니다. 일반·강제 실행 모두 성공한 활성화만 1회씩 포함합니다. `GetCurrentFloorUsage()`는 같은 규칙으로 층 전체의 횟수를 돌려줍니다. 층을 다시 뽑거나(내일 잊기) 상승 구간에서 같은 층에 다시 오면 새 층으로 셉니다.
 
 좌표는 **Isaac 화면 좌표**, 결과 첫 줄의 좌상단입니다. 유한한 0~10,000 숫자(소수 포함)를 허용합니다. 잘못된 입력은 `false, "INVALID_POSITION"`으로 실패하고 설정을 바꾸지 않습니다. 화면 밖 좌표는 자동 보정하지 않으므로 호출 모드에서 화면 크기에 맞춰 배치하세요. 아이콘·횟수 표시 위치는 별개입니다. 횟수 표시는 오른쪽 아래 모서리에서 고정 포인트 거리(HUD Offset 반영)에 그리며, 현재 아이콘 화면 좌표는 매 렌더마다 `MagicConch.Config.iconX/iconY`에 갱신됩니다(읽기 전용으로 사용).
 
@@ -453,11 +454,11 @@ local forecast, errorCode = MagicConch.API.PreviewResult(0, {id="No"})
 
 기본 ID: `Yes`, `Absolutely`, `Definitely`, `OfCourse`, `FollowTheConch`, `ConchKnowsAll`, `YouMay`, `Proceed`, `Nothing`, `Neither`, `IDontThinkSo`, `No`, `DontEvenAsk`, `NotToday`, `Forbidden`, `Impossible`, `AskAgainLater`, `UncertainTimes`, `MaybeSomeday`, `TryAgain`.
 
-지정은 **이번 호출에만** 적용되고 `Config.forcedReply`나 확률 설정을 바꾸지 않습니다. 전역 강제 유형보다 호출별 지정이 우선합니다. 성공 시 횟수 1회를 소비하고 연출·유형별 효과(부정의 Delete Mode 포함)·콜백은 정상 실행합니다. 비활성화, 연출 중, 쿨다운, 방 사용 제한을 우회하지 않습니다. 이후 일반 추첨은 증가한 사용 횟수를 사용합니다.
+지정은 **이번 호출에만** 적용되고 `Config.forcedReply`나 확률 설정을 바꾸지 않습니다. 전역 강제 유형보다 호출별 지정이 우선합니다. 성공 시 횟수 1회를 소비하고 연출·유형별 효과(부정의 Delete Mode 포함)·콜백은 정상 실행합니다. 비활성화, 연출 중, 쿨다운, 방·층 사용 제한을 우회하지 않습니다. 이후 일반 추첨은 증가한 사용 횟수를 사용합니다.
 
 `pendingResult`, 최종 콜백, `GetLastResult()`에는 `id`, `forced`, `position`도 포함됩니다. `forced=true`는 호출별 지정 또는 다음 답변 예약 적용을 뜻합니다. 각 반환값과 각 콜백은 복사본을 받아, 수정해도 다른 콜백이나 실제 표시 결과에 영향을 주지 않습니다. 최종 `position`은 실제 표시 위치, `pendingResult.position`은 요청한 위치입니다.
 
-잘못된 옵션은 횟수나 쿨다운을 소비하지 않습니다. 실행은 `{success=false, reason=...}`, 미리보기는 `nil, errorCode`로 실패합니다. 옵션 오류는 `INVALID_RESPONSE_OPTIONS`, `CONFLICTING_RESPONSE_OPTIONS`, `INVALID_RESPONSE_ID`, `INVALID_RESPONSE_TYPE`, `INVALID_RESPONSE_TEXT`입니다. 실행 제한은 `ROOM_LIMIT`, `COOLDOWN`이며, 기타 비활성/연출 중 실패는 기존 설명 문자열을 유지합니다.
+잘못된 옵션은 횟수나 쿨다운을 소비하지 않습니다. 실행은 `{success=false, reason=...}`, 미리보기는 `nil, errorCode`로 실패합니다. 옵션 오류는 `INVALID_RESPONSE_OPTIONS`, `CONFLICTING_RESPONSE_OPTIONS`, `INVALID_RESPONSE_ID`, `INVALID_RESPONSE_TYPE`, `INVALID_RESPONSE_TEXT`입니다. 실행 제한은 `ROOM_LIMIT`, `FLOOR_LIMIT`, `COOLDOWN`이며, 기타 비활성/연출 중 실패는 기존 설명 문자열을 유지합니다.
 
 `mc watch`는 호출별 강제 답변을 확률 표본에서 제외하고 `FORCED_EXCLUDED`/`excludedForced`로 셉니다. 전역 강제 유형은 이전처럼 해당 설정의 별도 관측 구간으로 집계합니다.
 

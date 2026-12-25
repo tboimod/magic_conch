@@ -95,8 +95,8 @@ end
 -- @param triggerSource string - Source of trigger (e.g., "hotkey", "API: ModName")
 -- @return boolean - Success or failure
 local function executeMagicConchSequence(triggerSource, options)
-    local limit = MagicConch.Config.attemptsPerRoom or 0
-    if limit > 0 and MagicConch:GetCurrentRoomUsage() >= limit then return false, "ROOM_LIMIT" end
+    local limit = MagicConch:GetReachedLimit()
+    if limit then return false, limit end
     local currentTime = Game():GetFrameCount()
     
     -- Spam protection
@@ -175,7 +175,7 @@ local function executeMagicConchSequence(triggerSource, options)
     
     gameState.state = "shaking"
     gameState.timer = 0
-    MagicConch:RecordRoomUse()
+    MagicConch:RecordUse()
     if reservation and nextResult == reservation then nextResult = nil end
     
     if MagicConch.Config.debugMode then
@@ -243,7 +243,7 @@ end
 
 -- Preview a future result in the current room without activating or consuming a use.
 -- offset=0 (default): next unconsumed use; offset=1: the use after that.
--- Available even while busy/disabled/at the room limit; not an activation guarantee.
+-- Available even while busy/disabled/at a usage limit; not an activation guarantee.
 -- options: nil, {type=...}, {id=...}, or {type=...,text=...}; matches TriggerMagicConch.
 -- Returns fresh response/counter metadata, or nil, errorCode.
 function MagicConch_API.PreviewResult(offset, options)
@@ -271,6 +271,12 @@ function MagicConch_API.GetCurrentRoomUsage()
     if not (MagicConch and gameState) then return nil, "API_NOT_READY" end
     if Game():GetNumPlayers() == 0 then return nil, "NO_ACTIVE_RUN" end
     return MagicConch:GetCurrentRoomUsage()
+end
+
+function MagicConch_API.GetCurrentFloorUsage()
+    if not (MagicConch and gameState) then return nil, "API_NOT_READY" end
+    if Game():GetNumPlayers() == 0 then return nil, "NO_ACTIVE_RUN" end
+    return MagicConch:GetCurrentFloorUsage()
 end
 
 function MagicConch_API.GetResultPosition()
@@ -494,6 +500,7 @@ function MagicConch_API.CreateInterface()
             return MagicConch_API.PreviewResult(offset, options)
         end,
         GetCurrentRoomUsage = MagicConch_API.GetCurrentRoomUsage,
+        GetCurrentFloorUsage = MagicConch_API.GetCurrentFloorUsage,
         -- One accepted ordinary hotkey/API use; no activation or Config write.
         ReserveNextResult = MagicConch_API.ReserveNextResult,
         GetNextResultReservation = MagicConch_API.GetNextResultReservation,

@@ -351,6 +351,7 @@ Structure of the result table received in callback functions:
 | `GetNextResultReservation(owner)` | Read a detached reservation, optionally filtered by owner | optional string | table/nil |
 | `ClearNextResultReservation(owner)` | Cancel only this owner's reservation | string | boolean |
 | `GetCurrentRoomUsage()` | Successful activations in the current room | - | number or nil, error code |
+| `GetCurrentFloorUsage()` | Successful activations on the current floor | - | number or nil, error code |
 | `GetResultPosition()` | Read the mode/coordinates for future result text | - | table or nil, error code |
 | `SetResultPosition(x, y)` | Set and save result text screen coordinates | number, number | boolean, error code |
 | `ResetResultPosition()` | Restore and save native HUD mode | - | boolean, error code |
@@ -376,7 +377,7 @@ end
 
 Call with a dot, not a colon. `offset` defaults to 0 (the next unconsumed use); 1 means the following use. Returns a fresh `{id, text, type, forced, usageCount, useNumber, offset}` table. `usageCount` is the count before the forecast draw; `useNumber = usageCount + 1`. Optional overrides follow the same rules as activation below.
 
-Previewing does not consume a use or RNG state, save data, activate effects, record diagnostic observations, or invoke callbacks. It works while disabled, busy, or at the room limit, but does not promise that activation is currently allowed. During an animation it forecasts the next unconsumed use, not the answer already in progress.
+Previewing does not consume a use or RNG state, save data, activate effects, record diagnostic observations, or invoke callbacks. It works while disabled, busy, or at the room or floor limit, but does not promise that activation is currently allowed. During an animation it forecasts the next unconsumed use, not the answer already in progress.
 
 The forecast matches a later successful `TriggerMagicConch` while the run, room, probability/forced-reply settings and usage count remain unchanged. Query again after intervening activations or settings changes. Changing language translates the text while preserving the ID. Other-room queries are not supported.
 
@@ -401,7 +402,7 @@ if api and api.IsReady() and type(api.ReserveNextResult) == "function"
 end
 ```
 
-- The next successful native hotkey activation or `TriggerMagicConch(name)`/`TriggerMagicConch(name,{})` uses and consumes the reservation exactly once. Disabled, busy, cooldown, room-limit and invalid-option rejections leave it queued.
+- The next successful native hotkey activation or `TriggerMagicConch(name)`/`TriggerMagicConch(name,{})` uses and consumes the reservation exactly once. Disabled, busy, cooldown, room-limit, floor-limit and invalid-option rejections leave it queued.
 - Explicit nonempty per-call options take precedence for that call and do **not** consume the reservation. `PreviewResult(0)` includes the reservation; explicit preview options override it; offsets greater than zero ignore it.
 - `options` has the same type/ID/custom-text validation as per-call overrides. Inputs and returned tables are copied. Reservation and queries neither activate effects nor consume uses, save data or advance RNG. Changing language/settings still affects live type-only resolution.
 - There is one global slot, matching Conch's global result in co-op. A nonblank owner can replace or clear its own choice. Another owner receives `RESERVED_BY_OTHER_MOD`; it cannot overwrite or clear it. Tokens identify replacements.
@@ -422,7 +423,7 @@ local position = api.GetResultPosition()
 -- api.ResetResultPosition() -- restore native HUD
 ```
 
-Usage includes successful normal and overridden activations. Rejected calls and previews do not consume a use. Failure returns `nil, "API_NOT_READY"` or `nil, "NO_ACTIVE_RUN"`.
+Usage includes successful normal and overridden activations. Rejected calls and previews do not consume a use. Failure returns `nil, "API_NOT_READY"` or `nil, "NO_ACTIVE_RUN"`. `GetCurrentFloorUsage()` counts the whole floor by the same rules; a rerolled floor (Forget Me Now) and the ascent start a new count.
 
 Position is the top-left of the first line in Isaac screen coordinates, not world coordinates. Finite numbers from 0 to 10,000, including fractions, are accepted; invalid inputs return `false, "INVALID_POSITION"` without changes. Coordinates are not clamped to the viewport. The calling mod should choose coordinates appropriate to the screen. Icon/counter placement is separate: the counter keeps fixed point distances from the bottom-right corner (following HUD Offset), and every render updates the icon's screen position in `MagicConch.Config.iconX/iconY` (read it, do not write it).
 
@@ -446,11 +447,11 @@ Supported options: `{type=...}`, `{id=...}`, or `{type=..., text=...}`. Omitted/
 
 IDs: `Yes`, `Absolutely`, `Definitely`, `OfCourse`, `FollowTheConch`, `ConchKnowsAll`, `YouMay`, `Proceed`, `Nothing`, `Neither`, `IDontThinkSo`, `No`, `DontEvenAsk`, `NotToday`, `Forbidden`, `Impossible`, `AskAgainLater`, `UncertainTimes`, `MaybeSomeday`, `TryAgain`.
 
-Overrides take precedence over global forcedReply for that call without changing shared config. Success consumes one use and runs normal animation, type effects (including negative Delete Mode), and callbacks. Disabled/busy/cooldown/room-limit gates still apply. Subsequent normal draws use the advanced counter.
+Overrides take precedence over global forcedReply for that call without changing shared config. Success consumes one use and runs normal animation, type effects (including negative Delete Mode), and callbacks. Disabled/busy/cooldown/room-limit/floor-limit gates still apply. Subsequent normal draws use the advanced counter.
 
 `pendingResult`, callbacks and `GetLastResult()` include `id`, `forced`, and `position`. `forced=true` identifies a per-call override or an applied next-result reservation. Each returned result and callback gets a detached copy. Final positions reflect the actual renderer; pending positions describe the request.
 
-Invalid options consume neither a use nor cooldown. Activation returns `{success=false, reason=...}`; preview returns `nil, errorCode`. Codes: `INVALID_RESPONSE_OPTIONS`, `CONFLICTING_RESPONSE_OPTIONS`, `INVALID_RESPONSE_ID`, `INVALID_RESPONSE_TYPE`, `INVALID_RESPONSE_TEXT`. Activation also reports `ROOM_LIMIT` and `COOLDOWN`; disabled/busy failures retain descriptive reason strings.
+Invalid options consume neither a use nor cooldown. Activation returns `{success=false, reason=...}`; preview returns `nil, errorCode`. Codes: `INVALID_RESPONSE_OPTIONS`, `CONFLICTING_RESPONSE_OPTIONS`, `INVALID_RESPONSE_ID`, `INVALID_RESPONSE_TYPE`, `INVALID_RESPONSE_TEXT`. Activation also reports `ROOM_LIMIT`, `FLOOR_LIMIT` and `COOLDOWN`; disabled/busy failures retain descriptive reason strings.
 
 `mc watch` excludes per-call overrides from probability samples, recording `FORCED_EXCLUDED` and `excludedForced`. Global forcedReply remains in its own configuration segment.
 

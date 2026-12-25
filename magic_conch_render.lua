@@ -49,6 +49,14 @@ local function updateSprite(mod)
     end
 end
 
+-- "1/2", "0/INF", "F3/20" (floor limit only) or "1/2 F3/20" (both limits)
+local function usageLabel(config, roomUsage, floorUsage)
+    local perRoom, perFloor = config.attemptsPerRoom or 0, config.attemptsPerFloor or 0
+    local floorText = perFloor > 0 and ("F" .. floorUsage .. "/" .. perFloor) or nil
+    if perRoom == 0 then return floorText or (roomUsage .. "/INF") end
+    return roomUsage .. "/" .. perRoom .. (floorText and (" " .. floorText) or "")
+end
+
 -- Render room attempts counter
 function MagicConch_Render:RenderRoomAttempts(mod)
     if not mod or not mod.Config then return end
@@ -60,7 +68,6 @@ function MagicConch_Render:RenderRoomAttempts(mod)
     
     -- Get usage data
     local currentUsage = 0
-    local maxAttempts = mod.Config.attemptsPerRoom or 0
     local lastType = nil
     
     -- Try to get usage count from mod's gameState if available
@@ -101,15 +108,8 @@ function MagicConch_Render:RenderRoomAttempts(mod)
         conchSprite:Render(Vector(iconX, iconY))
     end
     
-    -- Create usage text with faded color (dim gray)
-    local usageText
-    if maxAttempts == 0 then
-        -- Unlimited usage - show infinity as text
-        usageText = tostring(currentUsage) .. "/INF"
-    else
-        usageText = tostring(currentUsage) .. "/" .. tostring(maxAttempts)
-    end
-    
+    local usageText = usageLabel(mod.Config, currentUsage, mod:GetCurrentFloorUsage())
+
     -- Render text with faded color (R=0.6, G=0.6, B=0.6 for dimmed appearance)
     Isaac.RenderText(usageText, layout.textX, layout.textY, 0.6, 0.6, 0.6, 1)
 end

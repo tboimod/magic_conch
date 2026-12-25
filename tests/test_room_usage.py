@@ -48,7 +48,7 @@ Input = {IsButtonPressed=function() return pressed end}
 frame, pressed, saves = 100, false, 0
 activeRun, effects, observed, notified = true, 0, 0, 0
 ctx = {startSeed=123456789, stage=1, stageType=0, dimension=0, roomIndex=84,
-    roomListIndex=0, spawnSeed=111, decorationSeed=444}
+    roomListIndex=0, spawnSeed=111, decorationSeed=444, stageSeed=7}
 local function descriptor()
     return {Data={Type=1}, SafeGridIndex=ctx.roomIndex, GridIndex=ctx.roomIndex,
         ListIndex=ctx.roomListIndex, SpawnSeed=ctx.spawnSeed, DecorationSeed=ctx.decorationSeed}
@@ -56,6 +56,7 @@ end
 local level = {
     GetStage=function() return ctx.stage end,
     GetStageType=function() return ctx.stageType end,
+    IsAscent=function() return ctx.ascent == true end,
     GetCurrentRoomIndex=function() return currentTile or ctx.roomIndex end,
     GetCurrentRoomDesc=descriptor,
     GetRoomByIdx=function(_, index, dimension)
@@ -64,7 +65,8 @@ local level = {
     end,
 }
 Game = function() return {
-    GetSeeds=function() return {GetStartSeed=function() return ctx.startSeed end} end,
+    GetSeeds=function() return {GetStartSeed=function() return ctx.startSeed end,
+        GetStageSeed=function(_, stage) return ctx.stageSeed*100+stage end} end,
     GetLevel=function() return level end,
     GetRoom=function() return {GetSpawnSeed=function() return ctx.spawnSeed end,
         GetDecorationSeed=function() return ctx.decorationSeed end} end,
@@ -88,6 +90,7 @@ activeRun=true
 local unavailable, reason = modules.magic_conch_api.PreviewResult()
 assert(unavailable == nil and reason == "API_NOT_READY")
 assert(modules.magic_conch_api.GetCurrentRoomUsage() == nil)
+assert(modules.magic_conch_api.GetCurrentFloorUsage() == nil)
 assert(modules.magic_conch_api.GetResultPosition() == nil)
 assert(not modules.magic_conch_api.SetResultPosition(1,2))
 assert(not modules.magic_conch_api.ResetResultPosition())
@@ -188,7 +191,10 @@ end
 mod:OnGameExit()
 local beforeContinue = lang.getRandomString(mod.Config)
 modules.magic_conch_core = nil
+activeRun=false -- a restarted game loads the mod in the menu, then enters the room before the start callback
 mod = include("magic_conch_core")
+activeRun=true
+mod:OnNewLevel(); mod:OnNewRoom()
 mod:OnGameStart(true)
 assert(mod:GetCurrentRoomUsage() == 2)
 assert(lang.getRandomString(mod.Config).id == beforeContinue.id)
@@ -372,9 +378,74 @@ for _, kind in ipairs({"positive", "negative", "neutral"}) do
 end
 assert(pickedUp == 3 and happy == 1 and sad == 1)
 testPlayer=nil
+
+-- Floor limit: one budget for every room of the floor, next to the room limit.
+local function use(reason)
+    frame=frame+100
+    local before=api.GetCurrentFloorUsage()
+    local result=api.TriggerMagicConch("floor test")
+    assert((not result.success and result.reason or nil) == reason, tostring(result.reason).." instead of "..tostring(reason))
+    if result.success then finish() end
+    assert(api.GetCurrentFloorUsage() == before + (reason and 0 or 1))
+end
+local function goTo(changes)
+    for field, value in pairs(changes) do ctx[field]=value end
+    mod:OnNewLevel(); mod:OnNewRoom()
+end
+local function label()
+    mod:OnRender()
+    return textDraws[#textDraws].text
+end
+mod:OnGameExit(); mod:OnGameStart(false)
+mod.Config.attemptsPerRoom, mod.Config.attemptsPerFloor = 0, 0
+assert(api.GetCurrentFloorUsage() == 0 and label() == "0/INF", "no limit: the room counter as before")
+mod.Config.attemptsPerFloor=3
+assert(label() == "F0/3", "the floor limit alone shows the floor count")
+use(); use()
+mod.Config.attemptsPerRoom=2
+assert(label() == "2/2 F2/3")
+use("ROOM_LIMIT")
+goTo({roomIndex=85, roomListIndex=1, spawnSeed=112})
+assert(label() == "0/2 F2/3", "the next room keeps the floor count")
+use()
+use("FLOOR_LIMIT")
+pressed=true; mod:OnHotkeyInput(); pressed=false; mod:OnHotkeyInput()
+assert(api.GetCurrentFloorUsage() == 3 and api.GetCurrentRoomUsage() == 1, "the hotkey passed the floor limit")
+goTo({roomIndex=86, roomListIndex=2, spawnSeed=113, dimension=1})
+use("FLOOR_LIMIT") -- the mirror world is the same floor
+assert(api.PreviewResult() ~= nil, "the preview still answers at the floor limit")
+-- Every way to stand on another floor starts a fresh budget; going back restores the old one.
+mod.Config.attemptsPerRoom=0
+for _, change in ipairs({{"stage", 2, 1}, {"stageType", 1, 0}, {"stageSeed", 8, 7}, {"ascent", true, false}, {"startSeed", 5, 123456789}}) do
+    goTo({[change[1]]=change[2]})
+    assert(api.GetCurrentFloorUsage() == 0, "the floor count leaked across "..change[1])
+    use()
+    goTo({[change[1]]=change[3]})
+    assert(api.GetCurrentFloorUsage() == 3, "the floor count was lost after "..change[1])
+end
+-- Continue keeps it, a run saved without floor counts starts at 0, a new run clears it.
+mod:OnGameExit(); mod:OnGameStart(true)
+assert(api.GetCurrentFloorUsage() == 3 and mod.Config.attemptsPerFloor == 3)
+use("FLOOR_LIMIT")
+config.SaveRuntime(mod, {roomUsageCount={}})
+mod:OnGameStart(true)
+assert(api.GetCurrentFloorUsage() == 0)
+use()
+mod:OnGameStart(false)
+assert(api.GetCurrentFloorUsage() == 0)
+-- A config saved before the option existed loads as unlimited.
+local blob=require("json").decode(saved)
+blob.config.attemptsPerFloor=nil
+saved=require("json").encode(blob)
+modules.magic_conch_core=nil
+mod=include("magic_conch_core"); mod:OnGameStart(true)
+assert(mod.Config.attemptsPerFloor == 0)
+use()
+assert(api.GetCurrentRoomUsage() == 1 and label() == "1/INF")
 ''')
 print("PASS: real core/API/config integration; hotkey + API increment once; rejected use and preview do not increment")
 print("PASS: room/floor/dimension revisit, immediate JSON save, module reload/continue, old count migration, new-run reset")
 print("PASS: PreviewResult offsets, errors, settings, busy/disabled/limit behavior, no state/effects/save/observer/callback changes, actual trigger match")
 print("PASS: public count, persisted result position/reset, per-call type/ID/text overrides, input validation and config isolation")
+print("PASS: floor limit across rooms, dimensions, floors, rerolled floors, ascent, continue and old saves; counter text")
 print("PASS: real renderer coordinates, UTF-8 text, reveal/expiry/room reset, native styles/font fallback and detached callbacks/results")

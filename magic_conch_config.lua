@@ -21,6 +21,7 @@ local DefaultConfig = {
     debugHudX = 60,    -- Debug HUD X coordinate (default 60)
     debugHudY = 40,    -- Debug HUD Y coordinate (default 40)
     attemptsPerRoom = 0, -- Number of attempts allowed per room (0 = unlimited)
+    attemptsPerFloor = 0, -- Number of attempts allowed per floor (0 = unlimited)
     
     -- UI Positions
     counterRight = MagicConch_Hud.DEFAULT_RIGHT,   -- usage text, points from the right edge (plus HUD Offset)

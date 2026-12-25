@@ -133,6 +133,15 @@ function Random.RoomKey(context)
     return table.concat(parts, "_")
 end
 
+-- One visit of a floor owns one counter: a rerolled floor (Forget Me Now) gets a new
+-- stage seed, and the ascent walks the same stages a second time.
+function Random.FloorKey()
+    local level, seeds = Game():GetLevel(), Game():GetSeeds()
+    local stage = level:GetStage()
+    return table.concat({ "f1", integer(seeds:GetStartSeed()), stage, level:GetStageType(),
+        integer(seeds:GetStageSeed(stage)), level:IsAscent() and 1 or 0 }, "_")
+end
+
 function Random.LegacyRoomKey(context)
     return table.concat({ context.stage, context.stageType, context.legacyRoomIndex or context.roomIndex,
         context.decorationSeed, context.spawnSeed }, "_")
